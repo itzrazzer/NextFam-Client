@@ -148,7 +148,7 @@ public class MenuScreen extends Screen {
 
         ctx.fill(px + 10, py + ph - 20, px + pw - 10, py + ph - 19, co(0x22FFFFFF));
         if (!status.isEmpty()) txt(ctx, Fonts.trim(textRenderer, status, pw / 2 - 40), mainX, py + ph - 15, cp(SOFT));
-        String f = "NextFam Client 6.0  |  " + ign() + "  |  Menu: Right Shift  |  Pack Studio: Right Ctrl";
+        String f = "NextFam Client 6.1  |  " + ign() + "  |  Menu: Right Shift  |  Pack Studio: Right Ctrl";
         txt(ctx, f, px + pw - 12 - Fonts.w(textRenderer, f), py + ph - 15, co(0xFF6B6B6B));
 
         if (pick != null) pickerRender(ctx, mx, my);

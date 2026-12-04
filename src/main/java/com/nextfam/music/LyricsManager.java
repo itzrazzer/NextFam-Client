@@ -34,6 +34,8 @@ public final class LyricsManager {
     /** Pastikan lirik untuk lagu ini sedang dimuat / sudah ada. */
     public static void ensure(SpotifyManager.Track t) { if (t != null && !current.trackId().equals(t.id())) request(t); }
 
+    public static void skip(SpotifyManager.Track t) { current = new Result(t.id(), Status.NOT_FOUND, List.of(), ""); }
+
     public static void request(SpotifyManager.Track t) {
         if (t == null) return;
         current = new Result(t.id(), Status.LOADING, List.of(), "");
@@ -62,17 +64,18 @@ public final class LyricsManager {
         String artist = t.artist().contains(",") ? t.artist().substring(0, t.artist().indexOf(',')).trim() : t.artist();
         long sec = Math.round(t.durationMs() / 1000.0);
         JsonObject hit = null;
-        var r = Http.get("https://lrclib.net/api/get?track_name=" + Http.enc(title) + "&artist_name=" + Http.enc(artist)
+        Http.Resp r = null;
+        if (sec > 0) r = Http.get("https://lrclib.net/api/get?track_name=" + Http.enc(title) + "&artist_name=" + Http.enc(artist)
                 + "&album_name=" + Http.enc(t.album()) + "&duration=" + sec, null, 2 << 20);
-        if (r.code() == 200) hit = JsonParser.parseString(r.text()).getAsJsonObject();
-        else if (r.code() == 404) {
+        if (r != null && r.code() == 200) hit = JsonParser.parseString(r.text()).getAsJsonObject();
+        else if (r == null || r.code() == 404) {
             var s = Http.get("https://lrclib.net/api/search?track_name=" + Http.enc(title) + "&artist_name=" + Http.enc(artist), null, 4 << 20);
             if (s.code() == 200) {
                 JsonArray arr = JsonParser.parseString(s.text()).getAsJsonArray(); JsonObject best = null;
                 for (JsonElement e : arr) {
                     JsonObject o = e.getAsJsonObject();
                     boolean synced = has(o, "syncedLyrics"); double d = o.has("duration") && !o.get("duration").isJsonNull() ? o.get("duration").getAsDouble() : -99;
-                    if (Math.abs(d - sec) > 5) continue;
+                    if (sec > 0 && Math.abs(d - sec) > 5) continue;
                     if (best == null || (synced && !has(best, "syncedLyrics"))) best = o;
                 }
                 hit = best;

@@ -25,3 +25,8 @@ Lirik: LRCLIB (https://lrclib.net), API terbuka tanpa kunci; hanya judul/artis/d
 - 22 sound bawaan (asli, dibuat dengan tools/gen_hit_sounds.py) di assets/nextfam/sounds/hit/*.ogg.
 - Sound sendiri: config/nextfam/sounds/*.mp3|*.ogg. MP3 dikonversi otomatis ke OGG Vorbis (encoder Java bawaan, com.nextfam.audio.OggVorbisEncoder) dan disimpan di sounds/cache/.
 - MP3 butuh library JLayer (LGPL, ikut dibundel via Gradle). Jika resolusi dependency gagal: `gradle build -PnoMp3=true` (MP3 nonaktif, OGG tetap jalan).
+
+## 6.1 - Spotify tanpa login / Premium
+Default sekarang **Windows media**: membaca aplikasi Spotify desktop lewat Windows (SMTC) dengan satu proses PowerShell di latar.
+Tidak perlu akun developer, Client ID, OAuth, atau Premium; terhubung otomatis begitu Spotify Integration + (Spotify HUD atau Floating Lyrics) aktif.
+Syarat: Windows 10/11 dan aplikasi Spotify desktop (Free atau Premium) terbuka. Mode "Spotify Web API" tetap ada sebagai opsi (butuh app developer sendiri).

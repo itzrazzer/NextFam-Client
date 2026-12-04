@@ -32,7 +32,7 @@ public final class MusicMods {
         HudElement sp = HudManager.get("spotify");
         boolean en = sp != null && sp.enabled;
         boolean consumers = Features.on("spotifyhud") || Features.on("lyrics");
-        SpotifyManager.update(en, consumers, en ? Math.round(sp.s("poll").f) : 3, en && sp.s("autoLogin").b);
+        SpotifyManager.update(en, consumers, en ? Math.round(sp.s("poll").f) : 3, en && sp.s("autoLogin").b, en ? sp.s("source").idx : 0, en && sp.s("anySource").b);
     }
 
     private static MinecraftClient mc() { return MinecraftClient.getInstance(); }
@@ -40,12 +40,19 @@ public final class MusicMods {
 
     // ======================= Spotify Integration =======================
     static class SpotifyIntegration extends Extras.OverlayModule {
-        final Setting poll = extra(Setting.num("poll", "Update Interval (seconds)", 3f, 2f, 10f).step(1f));
+        final Setting source = extra(Setting.choice("source", "Source", 0, "Windows media (no login, Free + Premium)", "Spotify Web API (own developer app)"));
+        final Setting anySource = extra(Setting.bool("anySource", "Also read other players (browser, etc.)", false));
+        final Setting poll = extra(Setting.num("poll", "Web API Update Interval (seconds)", 3f, 2f, 10f).step(1f));
         final Setting autoLogin = extra(Setting.bool("autoLogin", "Open Browser Login Automatically (first time)", true));
-        SpotifyIntegration() { super("spotify", "Spotify Integration", "Music", "One shared Spotify connection (OAuth PKCE) for the HUD and Floating Lyrics. Turn ON to connect automatically."); }
+        SpotifyIntegration() { super("spotify", "Spotify Integration", "Music", "One shared connection for the HUD and Floating Lyrics. Default: reads the Spotify desktop app on Windows - no login, no developer app, Free and Premium. Turn ON and it connects by itself."); }
         @Override public List<ExtraBtn> extraButtons() {
             List<ExtraBtn> l = new ArrayList<>();
             l.add(new ExtraBtn("Status: " + SpotifyManager.statusText(), false, () -> {}));
+            if (source.idx == 0) {
+                l.add(new ExtraBtn("Windows media mode: open the Spotify desktop app and play a song. Nothing to log in.", false, () -> {}));
+                l.add(new ExtraBtn("Needs the HUD or Floating Lyrics ON. Cover, title, artist and position come from Windows.", false, () -> {}));
+                return l;
+            }
             if (SpotifyManager.clientId().isEmpty()) {
                 l.add(new ExtraBtn("1) Create an app at developer.spotify.com/dashboard", false, () -> SpotifyManager.openUrl("https://developer.spotify.com/dashboard")));
                 l.add(new ExtraBtn("2) Add Redirect URI (click to copy): " + SpotifyAuth.redirect(SpotifyManager.port()), false, () -> mc().keyboard.setClipboard(SpotifyAuth.redirect(SpotifyManager.port()))));

@@ -22,7 +22,7 @@ import java.util.concurrent.*;
 public final class SpotifyManager {
     private SpotifyManager() {}
 
-    public enum Status { OFF, NEEDS_SETUP, NEEDS_LOGIN, LOGIN_PENDING, CONNECTING, CONNECTED, NO_PLAYBACK, RATE_LIMITED, RECONNECTING, REVOKED, ERROR }
+    public enum Status { OFF, IDLE, NEEDS_SETUP, NEEDS_LOGIN, LOGIN_PENDING, CONNECTING, CONNECTED, NO_PLAYBACK, RATE_LIMITED, RECONNECTING, REVOKED, ERROR }
     public record Track(String id, String title, String artist, String album, String coverUrl, long durationMs) {}
 
     public static volatile Status status = Status.OFF;
@@ -41,6 +41,9 @@ public final class SpotifyManager {
     private static ScheduledExecutorService ex;
     private static ExecutorService loginEx;
     private static volatile boolean running, wanted, loginTried, autoLoginOn = true;
+    private static volatile int activeSource = -1;                 // 0 = Windows media (tanpa login), 1 = Web API
+    private static volatile boolean anySourceOn;
+    private static long approxPos, approxNano; private static String approxId = "";
     private static volatile int pollSeconds = 3;
     private static String clientId = ""; private static int port = 48721;
     private static SpotifyAuth.Tokens tokens;
@@ -60,7 +63,7 @@ public final class SpotifyManager {
 
     public static String statusText() {
         return switch (status) {
-            case OFF -> "Off"; case NEEDS_SETUP -> "Client ID needed"; case NEEDS_LOGIN -> "Login required";
+            case OFF -> "Off"; case IDLE -> "Ready (turn on Spotify HUD or Lyrics)"; case NEEDS_SETUP -> "Client ID needed"; case NEEDS_LOGIN -> "Login required";
             case LOGIN_PENDING -> "Waiting for browser login..."; case CONNECTING -> "Connecting..."; case CONNECTED -> "Connected";
             case NO_PLAYBACK -> "Connected - nothing playing"; case RATE_LIMITED -> "Rate limited, waiting"; case RECONNECTING -> "Reconnecting...";
             case REVOKED -> "Access revoked - log in again"; case ERROR -> message.isEmpty() ? "Error" : message;
@@ -68,21 +71,30 @@ public final class SpotifyManager {
     }
 
     /** Dipanggil tiap tick: enabled = toggle Spotify Integration, consumers = HUD atau Lyrics aktif. */
-    public static void update(boolean enabled, boolean consumers, int pollSec, boolean autoLogin) {
+    public static void update(boolean enabled, boolean consumers, int pollSec, boolean autoLogin, int src, boolean any) {
         wanted = consumers; autoLoginOn = autoLogin; pollSeconds = Math.max(2, Math.min(15, pollSec));
-        if (enabled && !running) start();
+        if (running && src != activeSource) stop();
+        if (enabled && !running) { activeSource = src; anySourceOn = any; start(); }
         else if (!enabled && running) stop();
+        if (running && activeSource == 0) {
+            if (any != anySourceOn) { anySourceOn = any; LocalMedia.stop(); }
+            if (consumers && !LocalMedia.isRunning()) LocalMedia.start(anySourceOn);
+            else if (!consumers && LocalMedia.isRunning()) { LocalMedia.stop(); status = Status.IDLE; }
+            else if (!consumers && status == Status.CONNECTING) status = Status.IDLE;
+        }
     }
 
     // ---------- siklus hidup ----------
     private static synchronized void start() {
         running = true;
+        if (activeSource == 0) { status = Status.CONNECTING; return; }     // mode Windows media: dijalankan oleh update()
         ex = Executors.newSingleThreadScheduledExecutor(r -> { Thread t = new Thread(r, "NextFam-Spotify"); t.setDaemon(true); return t; });
         ex.execute(SpotifyManager::boot);
     }
 
     public static synchronized void stop() {                 // token TIDAK dihapus
         running = false; status = Status.OFF; playing = false; track = null;
+        LocalMedia.stop();
         if (next != null) next.cancel(false);
         if (ex != null) { ex.shutdownNow(); ex = null; }
         if (loginEx != null) { loginEx.shutdownNow(); loginEx = null; }
@@ -230,17 +242,52 @@ public final class SpotifyManager {
         if (item.has("album") && item.get("album").isJsonObject()) { JsonObject al = item.getAsJsonObject("album"); album = al.get("name").getAsString(); if (al.has("images")) imgs = al.getAsJsonArray("images"); }
         if (item.has("show") && item.get("show").isJsonObject()) { JsonObject sh = item.getAsJsonObject("show"); artist = sh.get("name").getAsString(); if (imgs == null && item.has("images")) imgs = item.getAsJsonArray("images"); }
         String cover = pickCover(imgs);
-        Track nt = new Track(id, title, artist, album, cover, dur), old = track;
+        commit(new Track(id, title, artist, album, cover, dur), isPlaying, prog, null);
+    }
+
+    /** Dipakai mode Web API dan mode Windows media: satu tempat untuk mengganti lagu / status. */
+    private static void commit(Track nt, boolean isPlaying, long prog, int[] px) {
+        Track old = track;
         boolean changed = old == null || !old.id().equals(nt.id());
         long now = System.nanoTime();
-        if (isPlaying && !playing) { playStartNano = now; }
+        if (isPlaying && !playing) playStartNano = now;
         if (!isPlaying && playing) pausedSinceNano = now;
         progressMs = prog; sampleNano = now; playing = isPlaying; status = Status.CONNECTED; message = "";
         if (changed) {
-            prevCover = SpotifyManager.cover; SpotifyManager.cover = null; trackChangeNano = now; track = nt;
-            LyricsManager.request(nt);
-            loadCover(cover);
-        } else track = nt;
+            prevCover = cover; cover = px; trackChangeNano = now; track = nt;
+            if (isAd(nt)) LyricsManager.skip(nt); else LyricsManager.request(nt);
+            if (px == null && !nt.coverUrl().isEmpty() && !"local".equals(nt.coverUrl())) loadCover(nt.coverUrl());
+        } else { track = nt; if (px != null) cover = px; }
+    }
+
+    private static boolean isAd(Track t) { return t.title().equalsIgnoreCase("Advertisement") || (t.artist().equals("Spotify") && t.album().isEmpty()); }
+
+    // ---------- mode Windows media (tanpa login / Premium) ----------
+    public static void localError(String msg) { status = Status.ERROR; message = msg; }
+    public static void localNone() { noPlayback(); message = ""; }
+    public static void localPausedNoTrack() { if (playing) pausedSinceNano = System.nanoTime(); playing = false; if (track != null) status = Status.CONNECTED; else status = Status.NO_PLAYBACK; }
+
+    public static void localUpdate(String title, String artist, String album, boolean isPlaying, long posMs, long durMs, int[] px) {
+        String id = (artist + "|" + title + "|" + album).toLowerCase(Locale.ROOT);
+        long now = System.nanoTime();
+        if (durMs <= 0 && posMs <= 0) {                     // sumber tidak memberi posisi: perkirakan dari waktu pemutaran
+            if (!id.equals(approxId)) { approxId = id; approxPos = 0; approxNano = now; }
+            else { if (isPlaying) approxPos += (now - approxNano) / 1_000_000L; approxNano = now; }
+            posMs = approxPos;
+        } else { approxId = id; approxPos = posMs; approxNano = now; }
+        commit(new Track(id, title, artist, album, "local", durMs), isPlaying, posMs, px);
+    }
+
+    public static int[] toCover(BufferedImage im) {
+        int[] px = new int[32 * 32]; int w = im.getWidth(), h = im.getHeight();
+        for (int y = 0; y < 32; y++) for (int x = 0; x < 32; x++) {
+            int x0 = x * w / 32, x1 = Math.max(x0 + 1, (x + 1) * w / 32), y0 = y * h / 32, y1 = Math.max(y0 + 1, (y + 1) * h / 32);
+            long rr = 0, gg = 0, bb = 0; int n = 0;
+            for (int yy = y0; yy < y1 && yy < h; yy++) for (int xx = x0; xx < x1 && xx < w; xx++) { int p = im.getRGB(xx, yy); rr += (p >> 16) & 255; gg += (p >> 8) & 255; bb += p & 255; n++; }
+            n = Math.max(1, n);
+            px[y * 32 + x] = 0xFF000000 | ((int) (rr / n) << 16) | ((int) (gg / n) << 8) | (int) (bb / n);
+        }
+        return px;
     }
 
     private static String pickCover(JsonArray imgs) {
@@ -266,14 +313,7 @@ public final class SpotifyManager {
                     if (r.code() != 200) return;
                     BufferedImage im = ImageIO.read(new ByteArrayInputStream(r.body()));
                     if (im == null) return;
-                    int[] px = new int[32 * 32]; int w = im.getWidth(), h = im.getHeight();
-                    for (int y = 0; y < 32; y++) for (int x = 0; x < 32; x++) {
-                        int x0 = x * w / 32, x1 = Math.max(x0 + 1, (x + 1) * w / 32), y0 = y * h / 32, y1 = Math.max(y0 + 1, (y + 1) * h / 32);
-                        long rr = 0, gg = 0, bb = 0; int n = 0;
-                        for (int yy = y0; yy < y1 && yy < h; yy++) for (int xx = x0; xx < x1 && xx < w; xx++) { int p = im.getRGB(xx, yy); rr += (p >> 16) & 255; gg += (p >> 8) & 255; bb += p & 255; n++; }
-                        n = Math.max(1, n);
-                        px[y * 32 + x] = 0xFF000000 | ((int) (rr / n) << 16) | ((int) (gg / n) << 8) | (int) (bb / n);
-                    }
+                    int[] px = toCover(im);
                     COVER_CACHE.put(url, px);
                     if (url.equals(coverFor)) cover = px;
                 } catch (Throwable ignored) {}
