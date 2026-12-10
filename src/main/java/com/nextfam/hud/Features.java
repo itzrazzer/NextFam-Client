@@ -134,6 +134,8 @@ public final class Features {
 
     private static void tick(MinecraftClient c) {
         MusicMods.tick(c);
+        Hotkeys.tick(c);
+        Qol.tick(c);
         if (c.world == null || c.player == null) { Freelook.mode = 0; HOLD.clear(); return; }
         if (!PENDING.isEmpty()) { for (Entity e : PENDING) e.discard(); PENDING.clear(); }
         holdTick(c);

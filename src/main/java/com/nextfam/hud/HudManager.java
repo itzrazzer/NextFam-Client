@@ -155,6 +155,17 @@ public final class HudManager {
 
     private static List<String> profCache; private static long profTime;
 
+    /** Menyimpan keadaan sekarang ke profil <name> tanpa mengganti profil aktif (cadangan sebelum preset). */
+    public static void backupProfile(String name) {
+        JsonObject p = new JsonObject(); p.add("layout", layoutJson()); p.add("settings", settingsJson());
+        NfConfig.write("profiles/" + name + ".json", p); profCache = null;
+    }
+
+    public static boolean deleteProfile(String name) {
+        if (name == null || name.equals(NfConfig.profile) || name.equals("default") || name.contains("/") || name.contains("\\") || name.contains("..")) return false;
+        try { Files.deleteIfExists(NfConfig.dir().resolve("profiles").resolve(name + ".json")); profCache = null; return true; } catch (Exception e) { return false; }
+    }
+
     public static List<String> profiles() {
         long now = System.currentTimeMillis();
         if (profCache != null && now - profTime < 3000) return profCache;

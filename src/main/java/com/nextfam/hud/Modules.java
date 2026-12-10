@@ -359,6 +359,8 @@ public final class Modules {
         final Setting dot = extra(Setting.bool("dot", "Center Dot", false));
         final Setting px = extra(Setting.num("px", "Pixel Size", 1f, 1f, 4f).step(1f));
         final Setting hideVanilla = extra(Setting.bool("hideVanilla", "Hide Vanilla Crosshair", true));
+        final Setting onTarget = extra(Setting.bool("onTarget", "Change Color When Aiming At An Entity", true));
+        final Setting targetColor = extra(Setting.color("targetColor", "Target Color", 0xFFF87171));
         CrosshairHud() {
             super("crosshair", "Custom Crosshair", "Visual", "Lines or a crosshair you draw pixel by pixel", -1, -1);
             bg.def(false); pad.def(0f);
@@ -372,7 +374,8 @@ public final class Modules {
         @Override protected int cw() { return mode.idx == 1 ? 15 * Math.round(px.f) : total(); }
         @Override protected int ch() { return cw(); }
         @Override protected void content(DrawContext ctx, int x, int y, int w) {
-            int c = a(color.c);
+            var ht = mc().crosshairTarget;
+            int c = a(onTarget.b && ht != null && ht.getType() == net.minecraft.util.hit.HitResult.Type.ENTITY ? targetColor.c : color.c);
             if (mode.idx == 1) {
                 int s = Math.round(px.f);
                 for (int r = 0; r < 15; r++) {

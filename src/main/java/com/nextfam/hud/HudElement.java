@@ -17,6 +17,8 @@ public abstract class HudElement {
     public int x, y;
     public boolean enabled = true, locked = false;
     public float alphaMul = 1f;
+    public final Setting hotkey = Setting.choice("hotkey", "Toggle Hotkey", 0, Hotkeys.NAMES);
+    public int commonCount;
     public boolean overlay = false;
     public boolean defEnabled = true;
     protected boolean iconOk = false;
@@ -57,6 +59,7 @@ public abstract class HudElement {
     protected HudElement(String id, String name, String category, String desc, int x, int y) {
         this.id = id; this.name = name; this.category = category; this.desc = desc;
         this.x = x; this.y = y; this.defX = x; this.defY = y;
+        settings.add(hotkey); commonCount = settings.size();
     }
 
     protected Setting extra(Setting s) { return add(s); }

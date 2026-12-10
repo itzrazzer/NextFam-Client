@@ -30,3 +30,11 @@ Lirik: LRCLIB (https://lrclib.net), API terbuka tanpa kunci; hanya judul/artis/d
 Default sekarang **Windows media**: membaca aplikasi Spotify desktop lewat Windows (SMTC) dengan satu proses PowerShell di latar.
 Tidak perlu akun developer, Client ID, OAuth, atau Premium; terhubung otomatis begitu Spotify Integration + (Spotify HUD atau Floating Lyrics) aktif.
 Syarat: Windows 10/11 dan aplikasi Spotify desktop (Free atau Premium) terbuka. Mode "Spotify Web API" tetap ada sebagai opsi (butuh app developer sendiri).
+
+## 7.0 - Pengaturan yang mudah
+- Halaman OPTIONS tiap modul: LIVE PREVIEW, tombol MOVE / RESET / COPY / PASTE, bagian MODULE OPTIONS, ACTIONS, GENERAL (hotkey) dan APPEARANCE (bisa dilipat).
+- Tooltip penjelasan di tiap pengaturan, titik kuning = sudah diubah dari default, klik kanan = kembali ke default.
+- Tab PRESETS: Quick Setup (PvP, Survival, Builder, Streamer, Minimal, Max FPS) + tema. Setup sebelumnya disimpan otomatis sebagai profil `backup-last`.
+- Hotkey untuk menyalakan / mematikan modul apa pun (Toggle Hotkey), ALL ON / ALL OFF untuk modul yang sedang tampil.
+- Tombol buka menu dan Pack Studio bisa diganti di SETTINGS. Klik kanan profil = hapus.
+- Modul baru: Low Health Warning, Durability Warning, Death Point, Session Timer, Kill Counter; crosshair berubah warna saat membidik entity.

@@ -5,6 +5,10 @@ import com.nextfam.config.Setting;
 import com.nextfam.hud.HudElement;
 import com.nextfam.hud.HudManager;
 import com.nextfam.hud.Themes;
+import com.nextfam.hud.Presets;
+import com.nextfam.music.Notify;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.nextfam.pack.PackStudioScreen;
 import com.nextfam.util.Anim;
 import com.nextfam.util.Draw;
@@ -19,7 +23,7 @@ import java.util.*;
 
 /** Menu NextFam 5.0: hitam-putih, font Poppins, kartu dengan culling, color picker HSV + favorit. */
 public class MenuScreen extends Screen {
-    private static final String[] TABS = {"MODS", "THEMES", "SETTINGS"};
+    private static final String[] TABS = {"MODS", "PRESETS", "SETTINGS"};
     private static final String[] CHIPS = {"ALL", "HUD", "PLAYER", "COMBAT", "VISUAL", "INV", "CHAT", "MUSIC", "OPT", "TWEAKS"};
     private static final String[] CAT = {"ALL", "HUD", "Player", "Combat", "Visual", "Inventory", "Chat", "Music", "Optimize", "Tweaks"};
     private static final int WHITE = 0xFFFFFFFF, GRAY = 0xFF9A9A9A, SOFT = 0xFFD0D0D0, SW = 104;
@@ -131,7 +135,12 @@ public class MenuScreen extends Screen {
                 txt(ctx, CHIPS[i], chipX(i) + 5, py + 47, co(hv > 0.6f ? 0xFF000000 : 0xFFC8C8C8));
             }
             search.visible = true;
-            search.setX(mainX); search.setY(py + 62); search.setWidth(mainW);
+            search.setX(mainX); search.setY(py + 62); search.setWidth(mainW - 116);
+            for (int k = 0; k < 2; k++) {
+                int bx = mainX + mainW - 112 + k * 58; boolean hov = inR(mx, my, bx, py + 62, 54, 14);
+                Draw.rrect(ctx, bx, py + 62, 54, 14, 5, co(hov ? 0xFFEDEDED : 0x77000000));
+                ctxt(ctx, k == 0 ? "ALL ON" : "ALL OFF", bx + 27, py + 65, co(hov ? 0xFF000000 : WHITE));
+            }
         } else {
             search.visible = false;
             if (cfg != null) {
@@ -144,11 +153,14 @@ public class MenuScreen extends Screen {
 
         content(ctx, mx, my, -1, false);
         scrollbar(ctx);
+        long nowMs = System.currentTimeMillis();
+        if (hoverCand != hoverS) { hoverS = hoverCand; hoverSince = nowMs; }
         if (search.visible) search.render(ctx, mx, my, delta);
+        if (hoverS != null && pick == null && nowMs - hoverSince > 350) tooltip(ctx, mx, my, hoverS);
 
         ctx.fill(px + 10, py + ph - 20, px + pw - 10, py + ph - 19, co(0x22FFFFFF));
         if (!status.isEmpty()) txt(ctx, Fonts.trim(textRenderer, status, pw / 2 - 40), mainX, py + ph - 15, cp(SOFT));
-        String f = "NextFam Client 6.1  |  " + ign() + "  |  Menu: Right Shift  |  Pack Studio: Right Ctrl";
+        String f = "NextFam Client 7.0  |  " + ign() + "  |  Menu: " + NfConfig.MENU_NAMES[NfConfig.MENU_KEY.idx] + "  |  Pack Studio: " + NfConfig.PACK_NAMES[NfConfig.PACK_KEY.idx];
         txt(ctx, f, px + pw - 12 - Fonts.w(textRenderer, f), py + ph - 15, co(0xFF6B6B6B));
 
         if (pick != null) pickerRender(ctx, mx, my);
@@ -222,19 +234,216 @@ public class MenuScreen extends Screen {
     }
 
     // ---------- content (render + klik dalam satu jalur) ----------
+    private record Hdr(String title, boolean toggle, boolean open) {}
+    private record ActRow(List<Btn> btns) {}
+    private static final Object PREVIEW = new Object();
+    private boolean showApp = false;
+    private Setting hoverCand, hoverS; private long hoverSince;
+
     private void content(DrawContext ctx, int mx, int my, int btn, boolean click) {
         if (click && !inR(mx, my, mainX, cTop, mainW, cBot - cTop)) return;
         if (!click) ctx.enableScissor(mainX, cTop, mainX + mainW, cBot);
         int y = Math.round(cTop - scroll + (1f - pg) * 12f);
         int start = y;
-        if (cfg != null) {
-            y = rows(ctx, mx, my, btn, click, cfg.settings, y);
-            y = extraBtns(ctx, mx, my, btn, click, y + 6, cfg.extraButtons());
-        }
-        else if (page == 0) y = cards(ctx, mx, my, btn, click, y);
-        else if (page == 1) y = buttons(ctx, mx, my, btn, click, y);
-        else { y = rows(ctx, mx, my, btn, click, List.of(NfConfig.ANIM, NfConfig.SPEED), y); y += 8; y = buttons(ctx, mx, my, btn, click, y); }
+        if (page == 0 && cfg == null) y = cards(ctx, mx, my, btn, click, y);
+        else y = items(ctx, mx, my, btn, click, pageItems(), y);
         if (!click) { ctx.disableScissor(); total = y - start; }
+    }
+
+    private List<Object> pageItems() {
+        List<Object> l = new ArrayList<>();
+        if (cfg != null) {
+            if (!cfg.overlay) l.add(PREVIEW);
+            List<Btn> a = new ArrayList<>();
+            if (!cfg.overlay) a.add(new Btn("MOVE", false, () -> client.setScreen(new HudEditorScreen(this, cfg))));
+            a.add(new Btn("RESET", false, this::resetModule));
+            a.add(new Btn("COPY", false, this::copySettings));
+            a.add(new Btn("PASTE", false, this::pasteSettings));
+            l.add(new ActRow(a));
+            List<Setting> mod = cfg.settings.subList(cfg.commonCount, cfg.settings.size());
+            if (!mod.isEmpty()) { l.add(new Hdr("MODULE OPTIONS", false, false)); l.addAll(mod); }
+            List<HudElement.ExtraBtn> ex = cfg.extraButtons();
+            if (!ex.isEmpty()) { l.add(new Hdr("ACTIONS", false, false)); l.addAll(ex); }
+            l.add(new Hdr("GENERAL", false, false)); l.add(cfg.hotkey);
+            if (cfg.commonCount > 1) { l.add(new Hdr("APPEARANCE  (colors, panel, animation)", true, showApp)); if (showApp) l.addAll(cfg.settings.subList(0, cfg.commonCount - 1)); }
+        } else if (page == 1) {
+            l.add(new Hdr("QUICK SETUP  -  your previous setup is saved as profile 'backup-last'", false, false));
+            for (Presets.Preset p : Presets.ALL) l.add(new Btn(p.name() + "   -   " + p.desc(), false, () -> Presets.apply(p)));
+            l.add(new Hdr("LOOK  -  applies to every HUD", false, false));
+            for (String n : Themes.ALL.keySet()) l.add(new Btn(n, n.equals(NfConfig.theme), () -> { Themes.apply(n); status = "Theme applied: " + n; }));
+        } else {
+            l.add(new Hdr("GENERAL", false, false)); l.add(NfConfig.ANIM); l.add(NfConfig.SPEED);
+            l.add(new Hdr("KEYS", false, false)); l.add(NfConfig.MENU_KEY); l.add(NfConfig.PACK_KEY);
+            l.add(new Hdr("DATA", false, false));
+            l.add(new Btn("Open NextFam Pack Studio", false, () -> client.setScreen(new PackStudioScreen(this))));
+            l.add(new Btn("Export layout to clipboard", false, () -> { client.keyboard.setClipboard(HudManager.exportString()); Notify.show("Layout copied to clipboard"); }));
+            l.add(new Btn("Import layout from clipboard", false, () -> Notify.show(HudManager.importString(client.keyboard.getClipboard()) ? "Layout imported" : "Clipboard has no valid layout")));
+            l.add(new Btn("Reset all HUD settings", false, () -> { HudManager.resetAll(); Notify.show("All HUD settings reset"); }));
+        }
+        return l;
+    }
+
+    private void resetModule() { for (Setting st : cfg.settings) st.reset(); cfg.resetPos(); Notify.show(cfg.name + " reset to defaults"); }
+
+    private void copySettings() {
+        JsonObject o = new JsonObject(), st = new JsonObject();
+        for (Setting x : cfg.settings) st.add(x.key, x.toJson());
+        o.addProperty("nextfam_module", cfg.id); o.add("settings", st);
+        client.keyboard.setClipboard(o.toString());
+        Notify.show(cfg.name + " settings copied");
+    }
+
+    private void pasteSettings() {
+        try {
+            JsonObject o = JsonParser.parseString(client.keyboard.getClipboard()).getAsJsonObject();
+            if (!o.has("nextfam_module")) throw new IllegalStateException();
+            JsonObject st = o.getAsJsonObject("settings"); int n = 0;
+            for (Setting x : cfg.settings) if (st.has(x.key)) { x.fromJson(st.get(x.key)); n++; }
+            Notify.show("Pasted " + n + " settings" + (o.get("nextfam_module").getAsString().equals(cfg.id) ? "" : " (copied from another module)"));
+        } catch (Throwable t) { Notify.show("Clipboard has no NextFam module settings"); }
+    }
+
+    private int hOf(Object o) { return o instanceof Setting || o instanceof Hdr ? 24 : o == PREVIEW ? 78 : o instanceof ActRow ? 28 : 29; }
+
+    private int items(DrawContext ctx, int mx, int my, int btn, boolean click, List<Object> list, int y) {
+        int idx = 0;
+        if (!click) hoverCand = null;
+        for (Object o : list) {
+            int h = hOf(o);
+            if (click) { if (inR(mx, my, mainX, y, mainW, h) && itemClick(o, mx, my, btn, y)) return y; }
+            else if (y + h >= cTop && y <= cBot) itemDraw(ctx, mx, my, o, y, idx);
+            y += h; idx++;
+        }
+        return y;
+    }
+
+    private boolean itemClick(Object o, int mx, int my, int btn, int y) {
+        if (o instanceof Setting s) {
+            int right = mainX + mainW;
+            if (btn == 1) { s.reset(); HudManager.saveAll(); return true; }          // klik kanan = kembali ke default
+            if (btn != 0) return true;
+            switch (s.type) {
+                case BOOL, ENUM -> { s.cycle(1); HudManager.saveAll(); }
+                case COLOR -> openPicker(s);
+                case NUM -> { dragX1 = right - 156; dragX2 = right - 52; drag = s; slide(mx); }
+            }
+            return true;
+        }
+        if (o instanceof Hdr h) { if (h.toggle() && btn == 0) { showApp = !showApp; return true; } return false; }
+        if (o instanceof ActRow a) {
+            int n = a.btns().size(), bw = (mainW - (n - 1) * 6) / n;
+            for (int i = 0; i < n; i++) if (btn == 0 && inR(mx, my, mainX + i * (bw + 6), y, bw, 24)) { a.btns().get(i).run().run(); HudManager.saveAll(); return true; }
+            return false;
+        }
+        if (o instanceof HudElement.ExtraBtn b) { if (btn == 0) { b.run().run(); HudManager.saveAll(); return true; } return false; }
+        if (o instanceof Btn b) { if (btn == 0) { b.run().run(); HudManager.saveAll(); return true; } return false; }
+        return false;
+    }
+
+    private void itemDraw(DrawContext ctx, int mx, int my, Object o, int y, int idx) {
+        if (o instanceof Setting s) { settingDraw(ctx, mx, my, s, y, idx); return; }
+        if (o instanceof Hdr h) {
+            boolean hov = h.toggle() && inR(mx, my, mainX, y, mainW, 22) && my >= cTop && my < cBot;
+            txtB(ctx, (h.toggle() ? (h.open() ? "v  " : ">  ") : "") + h.title(), mainX + 6, y + 8, cp(hov ? WHITE : 0xFF8A8A8A));
+            ctx.fill(mainX + 6, y + 20, mainX + mainW - 6, y + 21, cp(0x22FFFFFF));
+            return;
+        }
+        if (o == PREVIEW) { previewDraw(ctx, y); return; }
+        if (o instanceof ActRow a) {
+            int n = a.btns().size(), bw = (mainW - (n - 1) * 6) / n;
+            for (int i = 0; i < n; i++) {
+                int bx = mainX + i * (bw + 6); boolean hov = inR(mx, my, bx, y, bw, 24) && my >= cTop && my < cBot;
+                Anim ha = an("act" + a.btns().get(i).label(), 0); ha.to(hov ? 1f : 0f);
+                Draw.rrect(ctx, bx, y, bw, 24, 6, cp(Draw.lerp(0x77000000, 0xFFEDEDED, ha.get())));
+                ctxt(ctx, a.btns().get(i).label(), bx + bw / 2, y + 6, cp(ha.get() > 0.6f ? 0xFF000000 : WHITE));
+            }
+            return;
+        }
+        String label; boolean active;
+        if (o instanceof HudElement.ExtraBtn b) { label = b.label(); active = b.active(); }
+        else if (o instanceof Btn b) { label = b.label(); active = b.active(); }
+        else return;
+        boolean hov = inR(mx, my, mainX, y, mainW, 24) && my >= cTop && my < cBot;
+        Anim h = an("b" + label, 0); h.to(hov ? 1f : 0f); float hv = h.get();
+        Draw.rrect(ctx, mainX, y, mainW, 24, 7, cp(Draw.lerp(active ? 0xAA3A3A3A : 0x55000000, 0xAA555555, hv)));
+        if (active) { Draw.rrect(ctx, mainX + 4, y + 5, 3, 14, 1, cp(WHITE)); }
+        txt(ctx, Fonts.trim(textRenderer, label, mainW - 28), mainX + 14, y + 6, cp(WHITE));
+    }
+
+    private void previewDraw(DrawContext ctx, int y) {
+        Draw.rrect(ctx, mainX, y, mainW, 74, 6, cp(0x66000000));
+        Draw.rborder(ctx, mainX, y, mainW, 74, 6, 1, cp(0x22FFFFFF));
+        txtB(ctx, "LIVE PREVIEW", mainX + 8, y + 5, cp(0xFF777777));
+        HudElement e = cfg; int w = Math.max(1, e.sw()), h = Math.max(1, e.sh());
+        float sc = Math.min(1f, Math.min((mainW - 24f) / w, 48f / h));
+        float ox = mainX + (mainW - w * sc) / 2f, oy = y + 20 + (48f - h * sc) / 2f;
+        boolean en = e.enabled, ed = HudManager.editing; float sv = e.shown.v, st = e.shown.t, am = e.alphaMul; int ex = e.x, ey = e.y;
+        e.enabled = true; e.shown.set(1f); e.x = 0; e.y = 0; HudManager.editing = true;
+        var m = ctx.getMatrices(); m.pushMatrix(); m.translate(ox, oy); m.scale(sc, sc);
+        try { HudManager.draw(ctx, e); } catch (Throwable ignored) {}
+        m.popMatrix();
+        e.enabled = en; e.shown.v = sv; e.shown.t = st; e.x = ex; e.y = ey; HudManager.editing = ed; e.alphaMul = am;
+    }
+
+    private void settingDraw(DrawContext ctx, int mx, int my, Setting s, int y, int idx) {
+        int rh = 24, right = mainX + mainW;
+        boolean hov = inR(mx, my, mainX, y, mainW, rh) && my >= cTop && my < cBot;
+        if (hov) hoverCand = s;
+        Anim ha = an("r" + System.identityHashCode(s), 0); ha.to(hov ? 1f : 0f);
+        Draw.rrect(ctx, mainX, y, mainW, rh - 3, 6, cp(Draw.lerp((idx & 1) == 0 ? 0x33000000 : 0x1F000000, 0x44FFFFFF, ha.get() * 0.5f)));
+        if (!s.isDefault()) Draw.rrect(ctx, mainX + 3, y + 7, 3, 7, 1, cp(0xFFFACC15));          // titik kuning = sudah diubah dari default
+        txt(ctx, s.name, mainX + 10, y + 6, cp(0xFFE5E5E5));
+        switch (s.type) {
+            case BOOL -> {
+                Anim tg = an("s" + System.identityHashCode(s), s.b ? 1f : 0f); tg.to(s.b ? 1f : 0f); float tv = tg.get();
+                Draw.rrect(ctx, right - 38, y + 4, 28, 14, 7, cp(Draw.lerp(0xFF3A3A3A, 0xFFEDEDED, tv)));
+                Draw.rrect(ctx, right - 36 + Math.round(tv * 14), y + 6, 10, 10, 5, cp(Draw.lerp(WHITE, 0xFF111111, tv)));
+            }
+            case NUM -> {
+                int x1 = right - 156, x2 = right - 52;
+                float tt = (s.f - s.min) / (s.max - s.min);
+                int kx = x1 + Math.round((x2 - x1) * tt);
+                Draw.rrect(ctx, x1, y + 8, x2 - x1, 5, 2, cp(0xFF2A2A2A));
+                Draw.rrectGrad(ctx, x1, y + 8, Math.max(3, kx - x1), 5, 2, cp(WHITE), cp(0xFF9A9A9A));
+                Draw.rrect(ctx, kx - 6, y + 4, 12, 12, 6, cp(Draw.a(WHITE, 0.28f)));
+                Draw.rrect(ctx, kx - 4, y + 6, 8, 8, 4, cp(WHITE));
+                Draw.rrect(ctx, x2 + 8, y + 4, right - x2 - 14, 14, 5, cp(0x55000000));
+                ctxt(ctx, s.valueText(), x2 + 8 + (right - x2 - 14) / 2, y + 6, cp(0xFFD1D5DB));
+            }
+            case COLOR -> {
+                Draw.rrect(ctx, right - 130, y + 3, 120, 17, 6, cp(hov ? 0xFF303030 : 0xFF262626));
+                Draw.rrect(ctx, right - 126, y + 5, 14, 13, 4, cp(0xFF505050));
+                Draw.rrect(ctx, right - 125, y + 6, 12, 11, 3, cp(0xFF202020));
+                Draw.rrect(ctx, right - 125, y + 6, 12, 11, 3, cp(s.c));
+                txt(ctx, s.valueText(), right - 106, y + 6, cp(0xFFBDBDBD));
+            }
+            case ENUM -> {
+                Draw.rrect(ctx, right - 190, y + 2, 182, 17, 6, cp(hov ? 0xFF343434 : 0xFF262626));
+                ctxt(ctx, Fonts.trim(textRenderer, s.str(), 168), right - 99, y + 5, cp(WHITE));
+            }
+        }
+    }
+
+    private List<String> wrap(String text, int maxW) {
+        List<String> out = new ArrayList<>(); StringBuilder cur = new StringBuilder();
+        for (String w : text.split(" ")) {
+            String t = cur.length() == 0 ? w : cur + " " + w;
+            if (Fonts.w(textRenderer, t) > maxW && cur.length() > 0) { out.add(cur.toString()); cur = new StringBuilder(w); } else { cur = new StringBuilder(t); }
+        }
+        if (cur.length() > 0) out.add(cur.toString());
+        return out;
+    }
+
+    private void tooltip(DrawContext ctx, int mx, int my, Setting s) {
+        List<String> lines = new ArrayList<>();
+        String tip = Tips.of(s);
+        if (!tip.isEmpty()) lines.addAll(wrap(tip, 210));
+        lines.add("Right-click: reset to default (" + s.defaultText() + ")");
+        int w = 0; for (String l : lines) w = Math.max(w, Fonts.w(textRenderer, l));
+        int h = lines.size() * 11 + 8, x = Math.min(mx + 12, width - w - 16), y = Math.min(my + 12, height - h - 4);
+        Draw.rrect(ctx, x, y, w + 12, h, 5, co(0xF0101010));
+        Draw.rborder(ctx, x, y, w + 12, h, 5, 1, co(0x55FFFFFF));
+        for (int i = 0; i < lines.size(); i++) txt(ctx, lines.get(i), x + 6, y + 4 + i * 11, co(i == lines.size() - 1 && !tip.isEmpty() ? 0xFF8A8A8A : 0xFFE5E5E5));
     }
 
     private List<HudElement> filtered() {
@@ -293,109 +502,6 @@ public class MenuScreen extends Screen {
         }
         int rows = (l.size() + cols - 1) / cols;
         return y + rows * (ch + gap);
-    }
-
-    private int rows(DrawContext ctx, int mx, int my, int btn, boolean click, List<Setting> list, int y) {
-        int rh = 24, right = mainX + mainW;
-        int idx = 0;
-        for (Setting s : list) {
-            if (click) {
-                if (inR(mx, my, mainX, y, mainW, rh)) {
-                    switch (s.type) {
-                        case BOOL -> { if (btn == 0) { s.cycle(1); HudManager.saveAll(); } }
-                        case ENUM -> { if (btn == 0 || btn == 1) { s.cycle(btn == 1 ? -1 : 1); HudManager.saveAll(); } }
-                        case COLOR -> { if (btn == 0) openPicker(s); else if (btn == 1) { s.cycle(-1); HudManager.saveAll(); } }
-                        case NUM -> { if (btn == 0) { dragX1 = right - 156; dragX2 = right - 52; drag = s; slide(mx); } }
-                    }
-                    return y;
-                }
-                y += rh; continue;
-            }
-            if (y + rh < cTop || y > cBot) { y += rh; idx++; continue; }
-            boolean hov = inR(mx, my, mainX, y, mainW, rh) && my >= cTop && my < cBot;
-            Anim ha = an("r" + System.identityHashCode(s), 0); ha.to(hov ? 1f : 0f);
-            Draw.rrect(ctx, mainX, y, mainW, rh - 3, 6, cp(Draw.lerp((idx & 1) == 0 ? 0x33000000 : 0x1F000000, 0x44FFFFFF, ha.get() * 0.5f)));
-            txt(ctx, s.name, mainX + 8, y + 6, cp(0xFFE5E5E5));
-            switch (s.type) {
-                case BOOL -> {
-                    Anim tg = an("s" + System.identityHashCode(s), s.b ? 1f : 0f); tg.to(s.b ? 1f : 0f); float tv = tg.get();
-                    Draw.rrect(ctx, right - 38, y + 4, 28, 14, 7, cp(Draw.lerp(0xFF3A3A3A, 0xFFEDEDED, tv)));
-                    Draw.rrect(ctx, right - 36 + Math.round(tv * 14), y + 6, 10, 10, 5, cp(Draw.lerp(WHITE, 0xFF111111, tv)));
-                }
-                case NUM -> {
-                    int x1 = right - 156, x2 = right - 52;
-                    float tt = (s.f - s.min) / (s.max - s.min);
-                    int kx = x1 + Math.round((x2 - x1) * tt);
-                    Draw.rrect(ctx, x1, y + 8, x2 - x1, 5, 2, cp(0xFF2A2A2A));
-                    Draw.rrectGrad(ctx, x1, y + 8, Math.max(3, kx - x1), 5, 2, cp(WHITE), cp(0xFF9A9A9A));
-                    Draw.rrect(ctx, kx - 6, y + 4, 12, 12, 6, cp(Draw.a(WHITE, 0.28f)));
-                    Draw.rrect(ctx, kx - 4, y + 6, 8, 8, 4, cp(WHITE));
-                    Draw.rrect(ctx, x2 + 8, y + 4, right - x2 - 14, 14, 5, cp(0x55000000));
-                    ctxt(ctx, s.valueText(), x2 + 8 + (right - x2 - 14) / 2, y + 6, cp(0xFFD1D5DB));
-                }
-                case COLOR -> {
-                    Draw.rrect(ctx, right - 130, y + 3, 120, 17, 6, cp(hov ? 0xFF303030 : 0xFF262626));
-                    Draw.rrect(ctx, right - 126, y + 5, 14, 13, 4, cp(0xFF505050));
-                    Draw.rrect(ctx, right - 125, y + 6, 12, 11, 3, cp(0xFF202020));
-                    Draw.rrect(ctx, right - 125, y + 6, 12, 11, 3, cp(s.c));
-                    txt(ctx, s.valueText(), right - 106, y + 6, cp(0xFFBDBDBD));
-                }
-                case ENUM -> {
-                    Draw.rrect(ctx, right - 140, y + 2, 132, 17, 6, cp(hov ? 0xFF343434 : 0xFF262626));
-                    ctxt(ctx, Fonts.trim(textRenderer, s.str(), 118), right - 74, y + 5, cp(WHITE));
-                }
-            }
-            y += rh; idx++;
-        }
-        return y;
-    }
-
-    private int extraBtns(DrawContext ctx, int mx, int my, int btn, boolean click, int y, List<HudElement.ExtraBtn> list) {
-        for (HudElement.ExtraBtn b : list) {
-            if (click) {
-                if (btn == 0 && inR(mx, my, mainX, y, mainW, 24)) { b.run().run(); HudManager.saveAll(); return y; }
-            } else {
-                boolean hov = inR(mx, my, mainX, y, mainW, 24) && my >= cTop && my < cBot;
-                Anim h = an("x" + b.label(), 0); h.to(hov ? 1f : 0f); float hv = h.get();
-                Draw.rrect(ctx, mainX, y, mainW, 24, 7, cp(Draw.lerp(b.active() ? 0xAA3A3A3A : 0x55000000, 0xAA555555, hv)));
-                if (b.active()) Draw.rrect(ctx, mainX + 4, y + 5, 3, 14, 1, cp(WHITE));
-                txt(ctx, Fonts.trim(textRenderer, b.label(), mainW - 24), mainX + 14, y + 6, cp(WHITE));
-            }
-            y += 28;
-        }
-        return y;
-    }
-
-    private List<Btn> buttonsFor() {
-        List<Btn> l = new ArrayList<>();
-        if (page == 1) {
-            for (String n : Themes.ALL.keySet())
-                l.add(new Btn(n, n.equals(NfConfig.theme), () -> { Themes.apply(n); status = "Theme applied: " + n; }));
-        } else if (page == 2) {
-            l.add(new Btn("Open NextFam Pack Studio", false, () -> client.setScreen(new PackStudioScreen(this))));
-            l.add(new Btn("Export layout to clipboard", false, () -> { client.keyboard.setClipboard(HudManager.exportString()); status = "Layout copied to clipboard"; }));
-            l.add(new Btn("Import layout from clipboard", false, () ->
-                status = HudManager.importString(client.keyboard.getClipboard()) ? "Layout imported" : "Clipboard has no valid layout"));
-            l.add(new Btn("Reset all HUD settings", false, () -> { HudManager.resetAll(); status = "All HUD settings reset"; }));
-        }
-        return l;
-    }
-
-    private int buttons(DrawContext ctx, int mx, int my, int btn, boolean click, int y) {
-        for (Btn b : buttonsFor()) {
-            if (click) {
-                if (btn == 0 && inR(mx, my, mainX, y, mainW, 24)) { b.run().run(); HudManager.saveAll(); return y; }
-            } else {
-                boolean hov = inR(mx, my, mainX, y, mainW, 24) && my >= cTop && my < cBot;
-                Anim h = an("b" + b.label(), 0); h.to(hov ? 1f : 0f); float hv = h.get();
-                int base = b.active() ? 0xAA3A3A3A : 0x55000000;
-                Draw.rrect(ctx, mainX, y, mainW, 24, 7, cp(Draw.lerp(base, 0xAA555555, hv)));
-                if (b.active()) { Draw.rrect(ctx, mainX + 4, y + 5, 3, 14, 1, cp(WHITE)); txtB(ctx, "ACTIVE", mainX + mainW - 46, y + 7, cp(0xFF4ADE80)); }
-                txt(ctx, b.label(), mainX + 14, y + 6, cp(WHITE));
-            }
-            y += 29;
-        }
-        return y;
     }
 
     private void slide(double mx) {
@@ -514,7 +620,26 @@ public class MenuScreen extends Screen {
             return search.mouseClicked(click, doubled);
         }
         search.setFocused(false); setFocused(null);
+        if (btn == 1) {
+            int sbp = py + ph - 26;
+            List<String> pf = HudManager.profiles();
+            for (int i = 0; i < pf.size(); i++) {
+                int yy = py + 44 + 19 + i * 17;
+                if (yy + 15 > sbp - 68) break;
+                if (inR(mx, my, px + 12, yy, SW - 8, 15)) {
+                    Notify.show(HudManager.deleteProfile(pf.get(i)) ? "Profile deleted: " + pf.get(i) : "The active or default profile cannot be deleted");
+                    return true;
+                }
+            }
+        }
         if (btn != 0) { content(null, (int) mx, (int) my, btn, true); return true; }
+        if (cardView()) {
+            for (int k = 0; k < 2; k++) if (inR(mx, my, mainX + mainW - 112 + k * 58, py + 62, 54, 14)) {
+                for (HudElement e : filtered()) e.enabled = k == 0;
+                HudManager.saveAll(); Notify.show(k == 0 ? "All shown modules turned ON" : "All shown modules turned OFF");
+                return true;
+            }
+        }
 
         if (inR(mx, my, px + pw - 28, py + 9, 18, 18)) { close(); return true; }
         for (int i = 0; i < TABS.length; i++) if (inR(mx, my, tabX(i), py + 9, tabW(), 18)) { setPage(i); return true; }

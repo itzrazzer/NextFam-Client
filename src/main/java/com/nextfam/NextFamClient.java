@@ -24,10 +24,10 @@ public class NextFamClient implements ClientModInitializer {
         // Right Shift membuka menu (kode tombol bisa diubah di config/nextfam/keybinds.json)
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (client.player == null || client.currentScreen != null) { wasDown = false; wasPack = true; return; }
-            boolean down = GLFW.glfwGetKey(client.getWindow().getHandle(), NfConfig.menuKey) == GLFW.GLFW_PRESS;
+            boolean down = GLFW.glfwGetKey(client.getWindow().getHandle(), NfConfig.menuKeyCode()) == GLFW.GLFW_PRESS;
             if (down && !wasDown) client.setScreen(new MenuScreen());
             wasDown = down;
-            boolean pk = NfConfig.packKey > 0 && GLFW.glfwGetKey(client.getWindow().getHandle(), NfConfig.packKey) == GLFW.GLFW_PRESS;
+            boolean pk = NfConfig.packKeyCodeSel() > 0 && GLFW.glfwGetKey(client.getWindow().getHandle(), NfConfig.packKeyCodeSel()) == GLFW.GLFW_PRESS;
             if (pk && !wasPack) client.setScreen(new PackStudioScreen(null));
             wasPack = pk;
         });

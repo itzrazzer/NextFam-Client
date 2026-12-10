@@ -30,6 +30,8 @@ public class HudEditorScreen extends Screen {
             backup.put(e, new float[]{e.x, e.y, e.scale.f, e.opacity.f, e.enabled ? 1 : 0, e.locked ? 1 : 0});
     }
 
+    public HudEditorScreen(Screen parent, HudElement preselect) { this(parent); this.selected = preselect; }
+
     @Override protected void init() { HudManager.editing = true; }
     @Override public void removed() { HudManager.editing = false; }
 

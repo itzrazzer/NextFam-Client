@@ -11,7 +11,15 @@ public final class NfConfig {
     public static final Setting ANIM = Setting.bool("animations", "Enable Animations", true);
     public static final Setting SPEED = Setting.num("speed", "Animation Speed", 1f, 0.25f, 3f);
     public static String theme = "NextFam", profile = "default";
-    public static int menuKey = 344;         // GLFW_KEY_RIGHT_SHIFT
+    public static final String[] MENU_NAMES = {"Right Shift", "Right Ctrl", "Insert", "Home", "K", "M", "Backslash", "F6", "Page Up", "Delete"};
+    public static final int[] MENU_CODES = {344, 345, 260, 268, 75, 77, 92, 295, 266, 261};
+    public static final String[] PACK_NAMES = {"None", "Right Shift", "Right Ctrl", "Insert", "Home", "K", "M", "Backslash", "F6", "Page Up", "Delete"};
+    public static final int[] PACK_CODES = {0, 344, 345, 260, 268, 75, 77, 92, 295, 266, 261};
+    public static final Setting MENU_KEY = Setting.choice("menuKey", "Open Menu Key", 0, MENU_NAMES);
+    public static final Setting PACK_KEY = Setting.choice("packKey", "Open Pack Studio Key", 2, PACK_NAMES);
+    public static int menuKeyCode() { return MENU_CODES[Math.max(0, Math.min(MENU_CODES.length - 1, MENU_KEY.idx))]; }
+    public static int packKeyCodeSel() { return PACK_CODES[Math.max(0, Math.min(PACK_CODES.length - 1, PACK_KEY.idx))]; }
+    public static int menuKey = 344;         // GLFW_KEY_RIGHT_SHIFT (dipertahankan untuk kompatibilitas)
     public static int packKey = 345;         // GLFW_KEY_RIGHT_CONTROL -> Pack Studio
     public static int ver = 0;
     public static String cape = "";
@@ -60,8 +68,8 @@ public final class NfConfig {
             for (int r = 0; r < 15 && r < rows.size(); r++) { int m = rows.get(r).getAsInt(); for (int c = 0; c < 15; c++) CROSS[r][c] = (m >> c & 1) == 1; }
         }
         JsonObject k = read("keybinds.json");
-        if (k.has("menuKey")) menuKey = k.get("menuKey").getAsInt();
-        if (k.has("packStudioKey")) packKey = k.get("packStudioKey").getAsInt();
+        if (k.has("menuKey")) { menuKey = k.get("menuKey").getAsInt(); for (int i = 0; i < MENU_CODES.length; i++) if (MENU_CODES[i] == menuKey) MENU_KEY.idx = i; }
+        if (k.has("packStudioKey")) { packKey = k.get("packStudioKey").getAsInt(); for (int i = 0; i < PACK_CODES.length; i++) if (PACK_CODES[i] == packKey) PACK_KEY.idx = i; }
         save();
     }
 
@@ -71,7 +79,7 @@ public final class NfConfig {
         JsonObject t = new JsonObject(); t.addProperty("theme", theme); t.addProperty("profile", profile); t.addProperty("ver", ver);
         JsonArray fv = new JsonArray(); for (int c : FAVS) fv.add(c); t.add("favs", fv);
         write("themes.json", t);
-        JsonObject k = new JsonObject(); k.addProperty("menuKey", menuKey); k.addProperty("menuKeyName", "RIGHT_SHIFT (GLFW code 344)");
+        JsonObject k = new JsonObject(); menuKey = menuKeyCode(); packKey = packKeyCodeSel(); k.addProperty("menuKey", menuKey); k.addProperty("menuKeyName", "RIGHT_SHIFT (GLFW code 344)");
         k.addProperty("packStudioKey", packKey); k.addProperty("packStudioKeyName", "RIGHT_CONTROL (GLFW code 345)");
         JsonObject co = new JsonObject(); co.addProperty("cape", cape); write("cosmetics.json", co);
         saveCross();

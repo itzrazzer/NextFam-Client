@@ -18,6 +18,7 @@ public class Setting {
     public boolean b;
     public float f, min, max, step = 0.05f;
     public int c, idx;
+    public String tip = "";
     public String[] opts;
     private boolean db; private float df; private int dc, di;
 
@@ -33,6 +34,7 @@ public class Setting {
     }
 
     public Setting step(float s) { step = s; return this; }
+    public Setting tip(String t) { tip = t; return this; }
     private Setting snap() { db = b; df = f; dc = c; di = idx; return this; }
     public Setting defC(int v) { c = v; return snap(); }
     public Setting def(boolean v) { b = v; return snap(); }
@@ -40,6 +42,15 @@ public class Setting {
     public void reset() { b = db; f = df; c = dc; idx = di; }
     public void setF(float v) { f = Math.max(min, Math.min(max, v)); }
     public String str() { return opts[idx]; }
+    public boolean isDefault() { return b == db && f == df && c == dc && idx == di; }
+    public String defaultText() {
+        return switch (type) {
+            case BOOL -> db ? "ON" : "OFF";
+            case NUM -> step >= 1f ? String.valueOf(Math.round(df)) : String.format(Locale.ROOT, "%.2f", df);
+            case COLOR -> String.format(Locale.ROOT, "#%08X", dc);
+            case ENUM -> opts[di];
+        };
+    }
 
     public void cycle(int dir) {
         switch (type) {

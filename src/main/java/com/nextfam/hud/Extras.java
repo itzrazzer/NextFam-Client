@@ -55,7 +55,7 @@ public final class Extras {
         public OverlayModule(String id, String n, String cat, String desc) {
             super(id, n, cat, desc, 0, 0);
             overlay = true;
-            settings.clear();
+            settings.clear(); settings.add(hotkey); commonCount = 1;
         }
         @Override protected int cw() { return 0; }
         @Override protected int ch() { return 0; }
